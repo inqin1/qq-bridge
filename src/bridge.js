@@ -3058,6 +3058,8 @@ async function main() {
       }
       try { await api.sessions.cancel({ sessionId: sid }); } catch (error) { log('取消超时回合失败:', error?.message ?? error); }
     }
+    // 日记兜底检查（内部有 10 分钟节流，不会刷屏）
+    try { maybeNudgeDiary(); } catch (error) { log('日记兜底检查失败:', error?.message ?? error); }
     let ok = false;
     try {
       await api.settings.describe({});
@@ -11013,6 +11015,33 @@ async function main() {
     } catch {
       return false;
     }
+  }
+
+  // 日记兜底：22:10 之后如果今天还没写，每 10 分钟检查一次并补排唤醒。
+  // 为什么需要：22:00 时她可能正在一个长回合里（沉睡前观察最长 10 分钟），diary 只会进
+  // pendingWakeReasons 等回合结束；万一那次补发也被别的原因挤掉，这一天就彻底没了。
+  // 已经在队列里就只记日志、不重复排。
+  let lastDiaryNudgeAt = 0;
+  function maybeNudgeDiary() {
+    const d = cfg.socialV2?.diary ?? {};
+    if (d.enabled !== true || currentMode !== 'reserved2') return;
+    if (Date.now() - lastDiaryNudgeAt < 10 * 60 * 1000) return;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(d.time ?? '22:00').trim());
+    if (!m) return;
+    const due = new Date();
+    due.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (Date.now() < due.getTime() + 10 * 60 * 1000) return;
+    if (diaryHasDate(diaryDateLabel())) return;
+    lastDiaryNudgeAt = Date.now();
+    const targetKey = String(d.key ?? '').trim() || `private:${String(cfg.ownerQQ ?? '')}`;
+    const st = getSocialV2State(targetKey);
+    const queuedDiary = Array.isArray(st.pendingWakeReasons) && st.pendingWakeReasons.some((it) => it?.reason === 'diary');
+    if (queuedDiary) {
+      log('[diary] 今天的日记还在队列里等回合结束');
+      return;
+    }
+    log('[diary] 今天还没写，安排补写唤醒');
+    scheduleWakeV2(targetKey, 'diary');
   }
 
   function drainPromptQueue(key, errorMsg) {
