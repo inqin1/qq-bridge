@@ -220,6 +220,35 @@ npm start          # 或双击 start.bat（守护模式：崩溃自动重启，�
 12:00:20 [bridge] agent 回复 (private:12345678) 42 字
 ```
 
+### ⚠️ 改 Windows 批处理必须保持 CRLF
+
+`start.bat` / `restart.bat` / 外层的 `启动QQ机器人.bat` **必须使用 CRLF 换行**。`cmd.exe` 不认 LF-only 的批处理，会把一行拆成碎片逐段当命令执行，典型症状：
+
+```
+'cp' 不是内部或外部命令，也不是可运行的程序      ← chcp 被切掉头
+'/d' 不是内部或外部命令                          ← cd /d 被切开
+'ed' / 'oop' / 'chec' / 'apseds' 不是…           ← goto loop、if、echo 等被切碎
+```
+
+看起来像"满屏命令找不到"，但脚本逻辑其实没错，只是换行格式不对。用编辑器/vibe coding 工具改完 `.bat` 后，务必确认换行是 `CRLF`：
+
+```powershell
+# 检查：LF-only 计数应为 0
+$b=[IO.File]::ReadAllBytes('start.bat'); $lf=0
+for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 10 -and ($i -eq 0 -or $b[$i-1] -ne 13)){ $lf++ } }
+"LF-only = $lf"
+```
+
+仓库根的 `.gitattributes` 已把 `*.bat` / `*.cmd` / `*.ps1` 锁定为 `eol=crlf`，git checkout 时会自动转换；但**手工写入或脚本生成的批处理不受 git 保护**，仍要自己检查。
+
+### ⚠️ 桥接日志不要再写回控制台窗口
+
+`start.bat` 里 `node src/bridge.js >> "%~dp0state\bridge-console.log" 2>&1` 这个重定向**不要删**。
+
+Windows 控制台的「快速编辑」模式下，只要有人在窗口里点一下鼠标选中了文字，所有往控制台写入的进程都会被**阻塞**。Node 每几秒写一次日志，于是整个事件循环冻结——进程还在、端口还在监听，但日志停了、HTTP 不响应、`22:00` 的日记和 QQ 消息全部静默丢失。
+
+配套的 `watchdog.ps1` 会在检测到 `/api/ping` 连续 3 次无响应时自动杀掉并重启桥接（日志见 `state\watchdog.log`）。
+
 ## 自测（不需要 SnowLuma / QQ）
 
 离线回归（使用临时目录和模拟服务，不读取真实配置、不发 QQ 消息）：
