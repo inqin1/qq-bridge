@@ -8,9 +8,8 @@ rem See docs/guides/SECURITY_BASELINE.md ("secrets at rest").
 node scripts\harden-state-acl.mjs --quiet
 :loop
 rem Redirect stdout/stderr to a FILE instead of the console.
-rem Windows console "QuickEdit" (clicking/selecting text in the window) freezes any
-rem process that writes to it — that made the bridge stop answering and miss the
-rem 22:00 diary while looking "alive". A file handle can never block like that.
+rem Windows console "QuickEdit" freezes any process that writes to the window,
+rem which made the bridge stop answering and miss the 22:00 diary while looking alive.
 node src/bridge.js >> "%~dp0state\bridge-console.log" 2>&1
 set code=%errorlevel%
 if "%code%"=="2" (
